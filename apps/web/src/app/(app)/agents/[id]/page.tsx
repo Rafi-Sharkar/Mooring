@@ -5,7 +5,13 @@ import { useParams } from 'next/navigation';
 import Link from 'next/link';
 import StatusBadge from '@/components/StatusBadge';
 import ContainerTable from '@/components/ContainerTable';
-import { getAgent, deleteAgent, type AgentDetail } from '@/lib/api';
+import {
+  getAgent,
+  deleteAgent,
+  checkAgentPort,
+  type AgentDetail,
+  type PortCheckResponse,
+} from '@/lib/api';
 import { useRouter } from 'next/navigation';
 
 function formatBytes(bytes: number | null | undefined): string {
@@ -36,6 +42,11 @@ export default function AgentDetailPage() {
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState('');
 
+  const [portInput, setPortInput] = useState('');
+  const [isCheckingPort, setIsCheckingPort] = useState(false);
+  const [portResult, setPortResult] = useState<PortCheckResponse | null>(null);
+  const [portError, setPortError] = useState('');
+
   const fetchAgent = useCallback(async () => {
     try {
       const data = await getAgent(agentId);
@@ -61,6 +72,28 @@ export default function AgentDetailPage() {
       router.push('/');
     } catch (err: any) {
       alert(err.message || 'Failed to delete agent');
+    }
+  };
+
+  const handleCheckPort = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const port = Number(portInput);
+    if (!Number.isInteger(port) || port < 1 || port > 65535) {
+      setPortError('Enter a valid port between 1 and 65535');
+      setPortResult(null);
+      return;
+    }
+
+    setIsCheckingPort(true);
+    setPortError('');
+    setPortResult(null);
+    try {
+      const res = await checkAgentPort(agentId, port);
+      setPortResult(res);
+    } catch (err: any) {
+      setPortError(err?.message || 'Failed to check port');
+    } finally {
+      setIsCheckingPort(false);
     }
   };
 
@@ -150,9 +183,109 @@ export default function AgentDetailPage() {
         </div>
       </div>
 
+      {/* Port Availability Checker */}
+      <div
+        style={{
+          marginBottom: '24px',
+          padding: '16px 20px',
+          borderRadius: 'var(--radius-md)',
+          background: 'var(--bg-card)',
+          border: '1px solid var(--border-subtle)',
+          display: 'flex',
+          flexWrap: 'wrap',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          gap: '12px',
+        }}
+      >
+        <div>
+          <div style={{ fontWeight: 600, fontSize: '14px', marginBottom: '2px' }}>
+            🔌 Check Port Availability
+          </div>
+          <div style={{ fontSize: '12px', color: 'var(--text-secondary)' }}>
+            Verify if a TCP port is free on this server before deploying a service.
+          </div>
+        </div>
+
+        <form
+          onSubmit={handleCheckPort}
+          style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}
+        >
+          <input
+            type="number"
+            min={1}
+            max={65535}
+            placeholder="Port (e.g. 8080)"
+            value={portInput}
+            onChange={(e) => setPortInput(e.target.value)}
+            disabled={agent.status !== 'ONLINE' || isCheckingPort}
+            style={{
+              width: '150px',
+              padding: '7px 12px',
+              borderRadius: 'var(--radius-sm)',
+              border: '1px solid var(--border-default)',
+              background: 'var(--bg-secondary)',
+              color: 'var(--text-primary)',
+              fontSize: '13px',
+            }}
+          />
+          <button
+            type="submit"
+            className="btn btn-sm"
+            disabled={agent.status !== 'ONLINE' || isCheckingPort || !portInput}
+            style={{
+              padding: '7px 14px',
+              fontSize: '13px',
+              background: 'rgba(59, 130, 246, 0.2)',
+              color: '#60a5fa',
+              border: '1px solid rgba(59, 130, 246, 0.4)',
+            }}
+          >
+            {isCheckingPort ? 'Checking...' : 'Check Port'}
+          </button>
+        </form>
+
+        {(portResult || portError) && (
+          <div
+            style={{
+              width: '100%',
+              padding: '8px 12px',
+              borderRadius: 'var(--radius-sm)',
+              fontSize: '13px',
+              background: portError
+                ? 'rgba(239, 68, 68, 0.12)'
+                : portResult?.available
+                  ? 'rgba(16, 185, 129, 0.12)'
+                  : 'rgba(245, 158, 11, 0.12)',
+              border: portError
+                ? '1px solid rgba(239, 68, 68, 0.35)'
+                : portResult?.available
+                  ? '1px solid rgba(16, 185, 129, 0.35)'
+                  : '1px solid rgba(245, 158, 11, 0.35)',
+              color: portError
+                ? '#fca5a5'
+                : portResult?.available
+                  ? '#34d399'
+                  : '#fbbf24',
+            }}
+          >
+            {portError
+              ? `❌ ${portError}`
+              : portResult?.available
+                ? `✅ Port ${portResult.port} is available on ${agent.name}`
+                : `⚠️ Port ${portResult?.port} is NOT available — ${portResult?.reason || 'Already in use'}`}
+          </div>
+        )}
+      </div>
+
       {/* Containers */}
       <h2 className="section-title">📦 Containers</h2>
-      <ContainerTable containers={agent.containers} />
+      <ContainerTable
+        agentId={agent.id}
+        agentStatus={agent.status}
+        containers={agent.containers}
+        onActionComplete={fetchAgent}
+      />
     </>
   );
 }

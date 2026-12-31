@@ -88,3 +88,33 @@ export async function createAgent(name: string): Promise<CreateAgentResponse> {
 export async function deleteAgent(id: string): Promise<void> {
   return fetchApi(`/api/agents/${id}`, { method: 'DELETE' });
 }
+
+export type ContainerAction = 'start' | 'stop' | 'restart' | 'remove';
+
+export async function performContainerAction(
+  agentId: string,
+  containerId: string,
+  action: ContainerAction,
+): Promise<{ success: boolean; agentId: string; containerId: string; action: ContainerAction }> {
+  return fetchApi(`/api/agents/${agentId}/containers/${containerId}/action`, {
+    method: 'POST',
+    body: JSON.stringify({ action }),
+  });
+}
+
+export interface PortCheckResponse {
+  port: number;
+  available: boolean;
+  reason?: string;
+  containerName?: string;
+}
+
+export async function checkAgentPort(
+  agentId: string,
+  port: number,
+): Promise<PortCheckResponse> {
+  return fetchApi(`/api/agents/${agentId}/ports/check`, {
+    method: 'POST',
+    body: JSON.stringify({ port }),
+  });
+}

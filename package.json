@@ -4,14 +4,15 @@
   "private": true,
   "description": "Dockhand \u2014 Centralized Docker fleet monitoring system",
   "scripts": {
-    "dev": "node init && turbo run dev",
-    "build": "node init && turbo run build",
+    "dev": "turbo run dev",
+    "build": "turbo run build",
     "lint": "turbo run lint",
     "db:generate": "pnpm --filter @dockhand/database db:generate",
     "db:push": "pnpm --filter @dockhand/database db:push",
     "db:migrate": "pnpm --filter @dockhand/database db:migrate",
     "db:studio": "pnpm --filter @dockhand/database db:studio",
-    "db:seed": "pnpm --filter @dockhand/database db:seed"
+    "db:seed": "pnpm --filter @dockhand/database db:seed",
+    "security:check": "node scripts/security-check.mjs"
   },
   "devDependencies": {
     "@types/node": "^22.0.0",

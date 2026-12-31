@@ -1,0 +1,3 @@
+#!/bin/sh
+echo "Running Dockhand pre-push security check..."
+node scripts/security-check.mjs

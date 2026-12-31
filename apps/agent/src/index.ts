@@ -1,5 +1,11 @@
 import { WsClient } from './ws-client';
-import { listContainers, getContainerStats } from './docker-client';
+import {
+  listContainers,
+  getContainerStats,
+  performContainerAction,
+  checkPortAvailability,
+  type ContainerAction,
+} from './docker-client';
 import { getSystemInfo } from './system-info';
 
 // Read configuration from environment
@@ -66,10 +72,62 @@ if (!DOCKHAND_SERVER_URL || !TOKEN) {
         }
         break;
 
-      case 'container:action':
-        console.log(`[Agent] Received action: ${message.action} for container ${message.containerId}`);
-        // Future: handle container restart/stop/start
+      case 'container:action': {
+        const { requestId, action, containerId } = message as {
+          requestId?: string;
+          action: ContainerAction;
+          containerId: string;
+        };
+        console.log(`[Agent] Received action: ${action} for container ${containerId}`);
+        try {
+          await performContainerAction(containerId, action);
+          client.send({
+            type: 'container:action:result',
+            requestId,
+            containerId,
+            action,
+            success: true,
+          });
+          await syncContainers();
+        } catch (err: any) {
+          const errorMessage = err?.message || 'Container action failed';
+          console.error(`[Agent] Action ${action} failed for ${containerId}:`, errorMessage);
+          client.send({
+            type: 'container:action:result',
+            requestId,
+            containerId,
+            action,
+            success: false,
+            error: errorMessage,
+          });
+        }
         break;
+      }
+
+      case 'port:check': {
+        const { requestId, port } = message as {
+          requestId?: string;
+          port: number;
+        };
+        console.log(`[Agent] Checking availability for port ${port}`);
+        try {
+          const result = await checkPortAvailability(Number(port));
+          client.send({
+            type: 'port:check:result',
+            requestId,
+            ...result,
+          });
+        } catch (err: any) {
+          client.send({
+            type: 'port:check:result',
+            requestId,
+            port: Number(port),
+            available: false,
+            reason: err?.message || 'Port check failed',
+          });
+        }
+        break;
+      }
 
       case 'error':
         console.error(`[Agent] Server error: ${message.message}`);

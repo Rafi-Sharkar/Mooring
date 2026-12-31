@@ -258,4 +258,29 @@ export class AgentsService {
 
     return result;
   }
+
+  /**
+   * Record an audit log entry for a remote container action.
+   */
+  async recordContainerActionAudit(params: {
+    agentId: string;
+    containerId: string;
+    action: string;
+    success: boolean;
+    actorUsername?: string;
+    error?: string;
+  }) {
+    return this.prisma.auditLog.create({
+      data: {
+        agentId: params.agentId,
+        action: `container.${params.action}`,
+        details: {
+          containerId: params.containerId,
+          success: params.success,
+          actor: params.actorUsername || 'unknown',
+          ...(params.error ? { error: params.error } : {}),
+        },
+      },
+    });
+  }
 }

@@ -1,4 +1,5 @@
 import Docker from 'dockerode';
+import * as net from 'node:net';
 
 const docker = new Docker({ socketPath: '/var/run/docker.sock' });
 
@@ -97,4 +98,101 @@ export async function getDockerVersion(): Promise<string> {
   } catch {
     return 'unknown';
   }
+}
+
+export type ContainerAction = 'start' | 'stop' | 'restart' | 'remove';
+
+const ALLOWED_ACTIONS = new Set<ContainerAction>([
+  'start',
+  'stop',
+  'restart',
+  'remove',
+]);
+
+/**
+ * Execute an allowlisted lifecycle action on a Docker container.
+ */
+export async function performContainerAction(
+  containerId: string,
+  action: ContainerAction,
+): Promise<void> {
+  if (!ALLOWED_ACTIONS.has(action)) {
+    throw new Error(`Unsupported container action: ${action}`);
+  }
+  if (!containerId || !/^[a-zA-Z0-9][a-zA-Z0-9_.-]*$/.test(containerId)) {
+    throw new Error('Invalid container ID');
+  }
+
+  const container = docker.getContainer(containerId);
+
+  switch (action) {
+    case 'start':
+      await container.start();
+      break;
+    case 'stop':
+      await container.stop();
+      break;
+    case 'restart':
+      await container.restart();
+      break;
+    case 'remove':
+      await container.remove({ force: true });
+      break;
+  }
+}
+
+export interface PortCheckResult {
+  port: number;
+  available: boolean;
+  reason?: string;
+  containerName?: string;
+}
+
+/**
+ * Check if a TCP port is available by inspecting running Docker container
+ * port bindings and attempting an ephemeral TCP bind on 0.0.0.0.
+ */
+export async function checkPortAvailability(port: number): Promise<PortCheckResult> {
+  if (!Number.isInteger(port) || port < 1 || port > 65535) {
+    return { port, available: false, reason: 'Port must be an integer between 1 and 65535' };
+  }
+
+  // 1. Check running Docker containers' published host ports (works even in bridge mode)
+  const running = await docker.listContainers({ filters: { status: ['running'] } });
+  for (const c of running) {
+    const match = c.Ports?.find((p) => p.PublicPort === port);
+    if (match) {
+      const containerName = c.Names[0]?.replace(/^\//, '') || c.Id.substring(0, 12);
+      return {
+        port,
+        available: false,
+        containerName,
+        reason: `Port ${port} is bound by container "${containerName}"`,
+      };
+    }
+  }
+
+  // 2. Attempt an ephemeral TCP bind to catch host/namespace listeners
+  return new Promise((resolve) => {
+    const server = net.createServer();
+    server.unref();
+
+    server.once('error', (err: NodeJS.ErrnoException) => {
+      if (err.code === 'EADDRINUSE') {
+        resolve({ port, available: false, reason: `Port ${port} is already in use` });
+      } else if (err.code === 'EACCES') {
+        resolve({ port, available: false, reason: `Permission denied checking port ${port}` });
+      } else {
+        resolve({ port, available: false, reason: err.message });
+      }
+    });
+
+    server.once('listening', () => {
+      server.close(() => {
+        resolve({ port, available: true });
+      });
+    });
+
+    server.listen(port, '0.0.0.0');
+  });
 }

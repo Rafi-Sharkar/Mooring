@@ -1,5 +1,14 @@
 # Dockhand — full stack
 #
+# Profiles:
+#   • Dev  (Postgres only; run apps locally with `pnpm dev`):
+#       docker compose --profile dev up -d
+#   • Prod (Full stack: Postgres + API + Web):
+#       docker compose --profile prod up -d --build
+#   • Backup / Restore:
+#       docker compose --profile backup up -d
+#       docker compose --profile restore run --rm restore
+#
 # Data persistence:
 #   • Postgres data   → bind mount ./data/postgres   (predictable host path, easy backups)
 #   • Postgres dumps  → bind mount ./backups/postgres (daily pg_dump, 30-day rotation)
@@ -13,16 +22,21 @@
 # Backups run every 24h inside the `backup` container. To force an immediate
 # backup:  docker compose run --rm backup once
 
+
+name: dockhand
+
 services:
   postgres:
     image: postgres:16-alpine
+    container_name: dockhand-postgres
     restart: unless-stopped
+    profiles: ["dev", "prod", "backup", "restore"]
     environment:
       POSTGRES_DB: ${POSTGRES_DB:-dockhand}
       POSTGRES_USER: ${POSTGRES_USER:-dockhand}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-dockhand_dev}
     ports:
-      - "5438:5432"
+      - "${POSTGRES_PORT:-5438}:5432"
     volumes:
       # Bind-mount to a known host path. Falls back to a named volume
       # `./data/postgres` directory if the host path is missing.
@@ -37,6 +51,7 @@ services:
     build:
       context: ./scripts
       dockerfile: Dockerfile.backup
+    container_name: dockhand-backup
     restart: unless-stopped
     environment:
       POSTGRES_HOST: postgres
@@ -59,6 +74,7 @@ services:
     build:
       context: ./scripts
       dockerfile: Dockerfile.backup
+    container_name: dockhand-restore
     entrypoint: ["/bin/sh", "-c"]
     command:
       - |
@@ -94,14 +110,16 @@ services:
     build:
       context: .
       dockerfile: apps/api/Dockerfile
+    container_name: dockhand-api
     restart: unless-stopped
+    profiles: ["prod"]
     ports:
-      - "3001:3001"
+      - "${API_PORT:-3011}:3001"
     environment:
       DATABASE_URL: postgresql://${POSTGRES_USER:-dockhand}:${POSTGRES_PASSWORD:-dockhand_dev}@postgres:5432/${POSTGRES_DB:-dockhand}
       PORT: "3001"
-      CORS_ORIGIN: ${CORS_ORIGIN:-http://localhost:3000}
-      DOCKHAND_PUBLIC_URL: ${DOCKHAND_PUBLIC_URL:-ws://localhost:3001/api/hawser/connect}
+      CORS_ORIGIN: ${CORS_ORIGIN:-http://localhost:3010}
+      DOCKHAND_PUBLIC_URL: ${DOCKHAND_PUBLIC_URL:-ws://localhost:3011/api/hawser/connect}
       NODE_ENV: production
     volumes:
       # Bind-mount .env so changes apply without rebuilding the image.
@@ -121,9 +139,11 @@ services:
     build:
       context: .
       dockerfile: apps/web/Dockerfile
+    container_name: dockhand-web
     restart: unless-stopped
+    profiles: ["prod"]
     ports:
-      - "3000:3000"
+      - "${WEB_PORT:-3010}:3000"
     environment:
       INTERNAL_API_URL: http://api:3001
       PORT: "3000"

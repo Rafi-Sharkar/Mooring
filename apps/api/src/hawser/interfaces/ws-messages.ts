@@ -52,12 +52,34 @@ export interface SystemInfoMessage {
   cpuCount: number;
 }
 
+export type ContainerActionType = 'start' | 'stop' | 'restart' | 'remove';
+
+export interface ContainerActionResultMessage {
+  type: 'container:action:result';
+  requestId?: string;
+  containerId: string;
+  action: ContainerActionType;
+  success: boolean;
+  error?: string;
+}
+
+export interface PortCheckResultMessage {
+  type: 'port:check:result';
+  requestId?: string;
+  port: number;
+  available: boolean;
+  reason?: string;
+  containerName?: string;
+}
+
 export type AgentMessage =
   | AuthMessage
   | HeartbeatMessage
   | ContainerSyncMessage
   | ContainerStatsMessage
-  | SystemInfoMessage;
+  | SystemInfoMessage
+  | ContainerActionResultMessage
+  | PortCheckResultMessage;
 
 // === Messages FROM server TO agent ===
 
@@ -70,8 +92,18 @@ export interface AuthResponseMessage {
 
 export interface ContainerActionMessage {
   type: 'container:action';
-  action: 'restart' | 'stop' | 'start';
+  requestId: string;
+  action: ContainerActionType;
   containerId: string;
 }
 
-export type ServerMessage = AuthResponseMessage | ContainerActionMessage;
+export interface PortCheckMessage {
+  type: 'port:check';
+  requestId: string;
+  port: number;
+}
+
+export type ServerMessage =
+  | AuthResponseMessage
+  | ContainerActionMessage
+  | PortCheckMessage;
